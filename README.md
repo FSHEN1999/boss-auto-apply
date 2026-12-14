@@ -1,6 +1,6 @@
 # boss-auto-apply
 
-BOSS 直聘本地自动求职助手。当前主线是测试开发 / 测试负责人 / Agent 测试方向：自动筛选岗位、发送招呼语、监听 HR 未读消息、用 AI 生成回复、按策略发送在线简历，并记录状态和日志。
+BOSS 直聘本地自动求职助手。自动筛选岗位、发送招呼语、监听 HR 未读消息、用 AI 生成回复、按策略发送在线简历，并记录状态和日志。
 
 ## 日常入口
 
@@ -68,14 +68,14 @@ docker compose up --build -d
 容器会暴露 `http://127.0.0.1:8787/app`。Docker Compose 默认启动独立 Postgres 服务，SaaS 数据写入 `boss_postgres_data`，上传文件和本地日志仍保存在 `boss_saas_data`。镜像默认只适合 SaaS API、静态前端、简历解析和 dry-run 流程；真实 BOSS 浏览器扫描仍建议在宿主机运行，因为容器内没有宿主 Chrome profile 和扫码登录态。
 如果需要长期公网预览，可以在 `docker-compose.yml` 设置 `BOSS_PUBLIC_AUTH_USER` 和 `BOSS_PUBLIC_AUTH_PASSWORD`，给整个站加 Basic Auth；不设置时默认不启用这层认证。
 
-DataGrip 连接 Docker Postgres：
+DataGrip 连接 Docker Postgres（用户名/密码取自 `.env` 里的 `BOSS_POSTGRES_*`，未设置时使用 `docker-compose.yml` 中的本地默认值）：
 
 ```text
 Host: 127.0.0.1
 Port: 54329
 Database: boss_saas
 User: boss
-Password: boss_local_123
+Password: 见 BOSS_POSTGRES_PASSWORD
 Schema: public
 ```
 

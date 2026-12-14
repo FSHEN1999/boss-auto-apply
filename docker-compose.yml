@@ -3,15 +3,15 @@ services:
     image: postgres:16-alpine
     container_name: boss-auto-apply-postgres
     environment:
-      POSTGRES_DB: boss_saas
-      POSTGRES_USER: boss
-      POSTGRES_PASSWORD: boss_local_123
+      POSTGRES_DB: ${BOSS_POSTGRES_DB:-boss_saas}
+      POSTGRES_USER: ${BOSS_POSTGRES_USER:-boss}
+      POSTGRES_PASSWORD: ${BOSS_POSTGRES_PASSWORD:-change-me-local-only}
     ports:
       - "54329:5432"
     volumes:
       - boss_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U boss -d boss_saas"]
+      test: ["CMD-SHELL", "pg_isready -U ${BOSS_POSTGRES_USER:-boss} -d ${BOSS_POSTGRES_DB:-boss_saas}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -29,7 +29,7 @@ services:
     environment:
       BOSS_SAAS_SESSION_TTL_HOURS: "168"
       BOSS_AI_REPLY: "1"
-      BOSS_DATABASE_URL: "postgresql://boss:boss_local_123@postgres:5432/boss_saas"
+      BOSS_DATABASE_URL: "postgresql://${BOSS_POSTGRES_USER:-boss}:${BOSS_POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/${BOSS_POSTGRES_DB:-boss_saas}"
     volumes:
       - boss_saas_data:/app/data
       - ./.env.local.ps1:/app/.env.local.ps1:ro
