@@ -18,6 +18,14 @@ except Exception:
 RESUME = load_resume()
 
 
+def _profile_domains(r: dict) -> str:
+    """从画像里拼出业务领域描述，避免在模板里硬编码个人经历。"""
+    domains = r.get("domains") or []
+    if not domains:
+        return "相关业务系统"
+    return "、".join(domains[:3])
+
+
 def parse_salary_range_k(text: str) -> Optional[Tuple[int, int]]:
     normalized = (text or "").translate(str.maketrans("０１２３４５６７８９", "0123456789"))
     m = re.search(r"(\d+)\s*[-~到至]\s*(\d+)\s*[Kk]", normalized)
@@ -366,8 +374,9 @@ class ReplyGenerator:
         # 简短自我介绍+技术匹配点，避免过度口语化。
         salary = (job or {}).get("salary") or (job or {}).get("job_salary") or ""
         salary_clause = f"岗位薪资范围我看到是{salary}，" if salary else ""
+        direction = r.get("target_direction") or "相关方向"
         return (
-            f"您好，{r['experience']}测试开发/测试负责人经验，长期负责接口自动化、"
+            f"您好，{r['experience']}{direction}经验，长期负责接口自动化、"
             f"数据库一致性校验、性能压测和上线质量验证。简历已附，"
             f"{salary_clause}想确认下岗位薪资上限是否能匹配{r['salary_expect']}；如果当前预算未覆盖，也请直接说明。"
         )
@@ -399,10 +408,11 @@ class ReplyGenerator:
 
     @staticmethod
     def _reply_experience(r, msgs, job):
+        highlights = "；".join(r.get("highlights") or []) or "项目细节可根据简历补充"
         return (
-            f"我有{r['experience']}软件测试与质量工程经验，目前在{r['current_company']}担任{r['current_title']}。\n"
-            f"近年主要负责银行及跨境金融系统的功能验证、接口契约校验、数据库一致性核对和自动化回归。\n"
-            f"也承担过测试负责人角色，负责测试计划、模块拆解、风险分级和上线验证把关。"
+            f"我有{r['experience']}{r.get('target_direction', '')}经验，目前在{r['current_company']}担任{r['current_title']}。\n"
+            f"近年的主要经历：{highlights}。\n"
+            f"核心负责需求分析、测试设计、风险分级和上线验证把关。"
         )
 
     @staticmethod
@@ -450,7 +460,7 @@ class ReplyGenerator:
             parts.append("离职证明入职时可以提供。")
 
         if len(parts) == 1:
-            parts.append("目前在积极看测试开发/测试负责人方向的机会，合适可以尽快安排面试。")
+            parts.append(f"目前在积极看{r.get('target_direction') or '相关'}方向的机会，合适可以尽快安排面试。")
 
         return "\n".join(parts)
 
@@ -477,26 +487,22 @@ class ReplyGenerator:
 
     @staticmethod
     def _reply_location(r, msgs, job):
+        city = r.get("city") or "本地"
         last_hr = ""
         if msgs:
             hr_msgs = [m for m in msgs if m["role"] == "hr"]
             if hr_msgs:
                 last_hr = hr_msgs[-1]["text"]
         if re.search(r"什么时候回来|打算.*来|会来.*吗", last_hr):
-            return "我目前在深圳，主要看深圳和可远程协作的机会。"
+            return f"我目前在{city}，主要看{city}和可远程协作的机会。"
         if re.search(r"在上海|在北京|在广州", last_hr):
-            return f"我在深圳，目前在深圳找机会。"
-        return f"我目前在深圳，深圳范围内的工作地点都可以接受。"
+            return f"我在{city}，目前在{city}找机会。"
+        return f"我目前在{city}，{city}范围内的工作地点都可以接受。"
 
     @staticmethod
     def _reply_project(r, msgs, job):
-        highlights = "\n".join(f"• {h}" for h in RESUME["highlights"])
-        return (
-            f"主要项目经验：\n{highlights}\n\n"
-            f"最核心的是 HSBC 关联 DPU 跨境数字贷款平台测试：覆盖申请、审批、资方接入、客户迁移等核心链路，"
-            f"做过接口、数据库、回归和预生产验证。\n"
-            f"另一块是银行项目测试交付：负责测试计划、用例设计、执行推进、缺陷闭环和上线验证。"
-        )
+        highlights = "\n".join(f"• {h}" for h in (r.get("highlights") or [])) or "• 项目经历待根据简历补充"
+        return f"主要项目经验：\n{highlights}"
 
     @staticmethod
     def _reply_reject(r, msgs, job):
@@ -518,8 +524,8 @@ class ReplyGenerator:
         # 支付相关
         if re.search(r"支付|清算|资金|结算", last_hr):
             return (
-                f"有的，我做过银行及跨境金融项目的接口和数据库校验，涉及多系统联调、状态流转和对账核验。\n"
-                f"在 DPU 跨境数字贷款平台里也负责过申请、审批、资方接入和客户迁移等核心链路测试。"
+                f"有的，我做过的业务领域包括{_profile_domains(r)}，涉及多系统联调、状态流转和对账核验。\n"
+                f"接口契约校验、数据库一致性核对和预生产验证都有覆盖。"
             )
         # 电商/中台相关
         if re.search(r"电商|中台|规则引擎|订单", last_hr):
@@ -535,8 +541,8 @@ class ReplyGenerator:
             )
         # 通用技术回答
         return (
-            f"有相关经验。我的测试能力覆盖测试设计、接口验证、数据库校验、自动化回归和性能测试。\n"
-            f"最近项目包括银行/跨境金融测试与DPU平台质量保障，可以根据具体岗位需求详聊～"
+            f"有相关经验。我的能力覆盖测试设计、接口验证、数据库校验、自动化回归和性能测试。\n"
+            f"做过的业务方向包括{_profile_domains(r)}，可以根据具体岗位需求详聊～"
         )
 
     @staticmethod
@@ -549,7 +555,7 @@ class ReplyGenerator:
                 last_hr = hr_msgs[-1]["text"]
         # 特别针对"银行驻场"这类具体问法 — 直接肯定
         if re.search(r"银行|金融|券商|保险", last_hr):
-            return "可以接受，我之前做过银行及跨境金融项目的测试交付，对业务流程比较熟悉。"
+            return f"可以接受，我做过{_profile_domains(r)}方向的测试交付，对业务流程比较熟悉。"
         if re.search(r"驻场", last_hr):
             return "可以接受驻场。"
         if re.search(r"外包|派遣|外派|人力", last_hr):
@@ -589,7 +595,7 @@ class ReplyGenerator:
     def _reply_default(r, msgs, job):
         # 兜底——不认识的意图，简短确认+专业技术匹配点，附件简历系统会真发
         return (
-            f"收到。{r['experience']}测试开发/测试负责人经验，主要覆盖接口自动化、"
+            f"收到。{r['experience']}{r.get('target_direction') or ''}经验，主要覆盖接口自动化、"
             f"数据一致性校验、压测和上线验证；简历已附，可按岗位要求进一步沟通。"
         )
 

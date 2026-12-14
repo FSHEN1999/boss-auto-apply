@@ -70,7 +70,7 @@ def load_resume() -> dict:
         "name": _env("BOSS_CANDIDATE_NAME", "候选人"),
         "phone": _env("BOSS_CANDIDATE_PHONE", "待填写"),
         "email": _env("BOSS_CANDIDATE_EMAIL", "待填写"),
-        "city": _env("BOSS_CANDIDATE_CITY", "深圳"),
+        "city": _env("BOSS_CANDIDATE_CITY", "待填写"),
         "experience": _env("BOSS_CANDIDATE_EXPERIENCE", "待填写"),
         "education": _env("BOSS_CANDIDATE_EDUCATION", "待填写"),
         "school": _env("BOSS_CANDIDATE_SCHOOL", "待填写"),
@@ -80,7 +80,11 @@ def load_resume() -> dict:
         "current_title": _env("BOSS_CANDIDATE_CURRENT_TITLE", "待填写"),
         "skills": _env_list(
             "BOSS_CANDIDATE_SKILLS",
-            ["测试管理", "接口测试", "自动化测试", "Python", "Selenium", "Requests", "MySQL"],
+            ["待填写"],
+        ),
+        "domains": _env_list(
+            "BOSS_CANDIDATE_DOMAINS",
+            ["待填写"],
         ),
         "highlights": _env_list(
             "BOSS_CANDIDATE_HIGHLIGHTS",
@@ -88,7 +92,7 @@ def load_resume() -> dict:
         ),
         "salary_expect": _env("BOSS_CANDIDATE_SALARY_EXPECT", "面议"),
         "available": _env("BOSS_CANDIDATE_AVAILABLE", "可沟通"),
-        "target_direction": _env("BOSS_CANDIDATE_TARGET_DIRECTION", "测试开发 / 测试负责人"),
+        "target_direction": _env("BOSS_CANDIDATE_TARGET_DIRECTION", "待填写"),
     }
 
 
@@ -106,7 +110,8 @@ def load_delivery_profile() -> dict:
         "salary_expect": resume.get("salary_expect", "面议"),
         "expected_salary_min_k": salary_min,
         "expected_salary_max_k": salary_max,
-        "city": resume.get("city", "深圳"),
+        "city": resume.get("city", "待填写"),
+        "domains": resume.get("domains", []),
         "source": "env",
     }
 
@@ -115,11 +120,13 @@ def resume_brief() -> str:
     _load_local_ps_env()
     resume = load_resume()
     skills = "、".join(resume["skills"][:8]) or "待填写"
+    domains = "、".join(resume["domains"][:3]) or "待填写"
     highlights = "；".join(resume["highlights"][:4]) or "待填写"
     return (
         f"{resume['name']} {resume['experience']} {resume['target_direction']} "
         f"{resume['city']} {resume['available']}\n"
         f"- 当前/最近：{resume['current_company']} / {resume['current_title']}\n"
+        f"- 业务方向：{domains}\n"
         f"- 技术栈：{skills}\n"
         f"- 项目亮点：{highlights}\n"
         f"- 期望：{resume['salary_expect']} / {resume['city']}"

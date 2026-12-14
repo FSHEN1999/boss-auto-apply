@@ -4,6 +4,10 @@ import re
 from candidate_profile import load_resume
 
 
+# 简历信息由 .env.local.ps1 / 环境变量注入，避免把个人隐私写进代码
+RESUME = load_resume()
+
+
 MANUAL_CONTACT_PATTERNS = [
     r"\[?\s*微信号\s*\]?",
     r"微信\s*[:：]",
@@ -72,7 +76,10 @@ def sanitize_reply(reply: str, *, intent: str = "", fallback: str = "") -> tuple
 
 def _fallback_for_intent(intent: str) -> str:
     if intent == "ask_salary":
-        return "我的期望薪资在22-25K范围，低于20K暂时不考虑，具体可以结合岗位职责和福利面谈。"
+        salary = (RESUME.get("salary_expect") or "").strip()
+        if salary and salary != "面议":
+            return f"我的期望薪资在{salary}范围，低于预期暂时不考虑，具体可以结合岗位职责和福利面谈。"
+        return "薪资期望可以结合岗位职责和福利面谈，方便先介绍下这个岗位的薪资范围吗？"
     if intent == "ask_resume":
         return "好，简历发您。"
     if intent == "ask_contact":
@@ -80,4 +87,5 @@ def _fallback_for_intent(intent: str) -> str:
         return f"手机{phone}，微信同号。" if phone else "电话和微信可以发您，稍后我补充联系方式。"
     if intent == "ask_available":
         return "我目前在职看机会，合适的话可以尽快推进面试。"
-    return "收到，我这边是5年测试开发/测试负责人经验，主要看接口自动化、数据一致性和质量闭环方向。"
+    direction = (RESUME.get("target_direction") or "相关方向").strip()
+    return f"收到，我这边主要看{direction}方向，可以结合岗位需求详细聊。"
