@@ -46,10 +46,10 @@ function fallbackProfile(rawText) {
   const text = String(rawText || "").replace(/\s+/g, " ").trim();
   return {
     name: "候选人",
-    target_titles: text.includes("测试负责人") ? ["测试负责人", "测试开发工程师"] : ["测试开发工程师", "质量工程师"],
-    skills: ["Python", "Selenium", "Requests", "MySQL"],
-    years_experience: 5,
-    summary: "5年测试开发经验，熟悉自动化、接口与数据库验证。",
+    target_titles: text.includes("负责人") ? ["负责人", "工程师"] : ["工程师", "专员"],
+    skills: ["待填写"],
+    years_experience: 0,
+    summary: "画像待补充，请根据简历完善。",
     source: "browser_agent_rule",
   };
 }

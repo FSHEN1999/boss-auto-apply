@@ -206,7 +206,6 @@ class ChatMonitor:
         MY_GREETING_PREFIXES = [
             f"您好，我叫{candidate_name}" if candidate_name else "",
             "您好，关注到贵公司",
-            "您好！我5年测试",
         ]
         MY_GREETING_PREFIXES = [prefix for prefix in MY_GREETING_PREFIXES if prefix]
         import re as _re
