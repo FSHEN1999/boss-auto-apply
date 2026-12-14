@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: boss-auto-apply-postgres
+    environment:
+      POSTGRES_DB: boss_saas
+      POSTGRES_USER: boss
+      POSTGRES_PASSWORD: boss_local_123
+    ports:
+      - "54329:5432"
+    volumes:
+      - boss_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U boss -d boss_saas"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  boss-saas:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: boss-auto-apply-saas:local
+    container_name: boss-auto-apply-saas
+    ports:
+      - "8787:8787"
+    environment:
+      BOSS_SAAS_SESSION_TTL_HOURS: "168"
+      BOSS_AI_REPLY: "1"
+      BOSS_DATABASE_URL: "postgresql://boss:boss_local_123@postgres:5432/boss_saas"
+    volumes:
+      - boss_saas_data:/app/data
+      - ./.env.local.ps1:/app/.env.local.ps1:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  boss_saas_data:
+  boss_postgres_data:
