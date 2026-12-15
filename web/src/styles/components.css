@@ -1,0 +1,94 @@
+/* Shared styles for the React Bits–derived components. */
+
+/* ---------- SplitText masks ---------- */
+
+/* Masked split lines need real breathing room: the line box is exactly one
+   line-height tall, so CJK glyphs with tight leading clip their descenders,
+   and the negative margin trick makes stacked lines overlap. Keep the padding
+   and let it add to the layout height instead. */
+.split-line {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.08em;
+}
+
+.split-word {
+  display: inline-block;
+  will-change: transform;
+}
+
+.split-char {
+  display: inline-block;
+  will-change: transform, opacity, filter;
+}
+
+/* ---------- Spotlight surface ---------- */
+
+.spotlight {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.spotlight::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  transition: opacity 320ms ease;
+  background: radial-gradient(
+    260px circle at var(--spot-x, 50%) var(--spot-y, 0%),
+    rgba(201, 244, 95, 0.13),
+    transparent 68%
+  );
+  pointer-events: none;
+}
+
+.spotlight[data-lit="true"]::before {
+  opacity: 1;
+}
+
+.spotlight--edge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: radial-gradient(
+    220px circle at var(--spot-x, 50%) var(--spot-y, 0%),
+    rgba(201, 244, 95, 0.5),
+    transparent 62%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 320ms ease;
+  pointer-events: none;
+}
+
+.spotlight--edge[data-lit="true"]::after {
+  opacity: 1;
+}
+
+/* ---------- Aurora background ---------- */
+
+.aurora-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* ---------- AnimatedContent ---------- */
+
+.animated-content {
+  will-change: transform, opacity;
+}
