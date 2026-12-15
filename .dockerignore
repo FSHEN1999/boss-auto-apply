@@ -23,5 +23,6 @@ config.yaml
 env.local.example.ps1
 
 node_modules/
-dist/
+web/node_modules/
+web/dist/
 build/

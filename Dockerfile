@@ -1,3 +1,18 @@
+# Stage 1 — build the shared frontend bundle (index.html + console.html).
+# Keeping this in the image build means `docker build` works from a clean
+# checkout, where `web/dist` is gitignored and therefore absent.
+FROM node:22-alpine AS web
+
+WORKDIR /web
+
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY web/ ./
+RUN npm run build
+
+
+# Stage 2 — Python runtime.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -22,6 +37,7 @@ RUN pip install --upgrade pip \
 
 COPY *.py ./
 COPY saas_web ./saas_web
+COPY --from=web /web/dist ./web/dist
 COPY config.yaml.example ./config.yaml.example
 
 RUN mkdir -p /app/data/uploads

@@ -1,0 +1,56 @@
+/* ==========================================================================
+   Design tokens — one palette, one radius rule, one type pair.
+   Radius rule (documented, applied everywhere):
+     cards = 14px · inputs = 10px · buttons = 999px · chips = 999px
+   Palette: graphite base + single acid-lime accent. Risk hues are semantic
+   only (they never become decorative accents).
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  --bg: #08090b;
+  --bg-glow: #0c0e12;
+  --panel: #101319;
+  --panel-2: #141821;
+  --panel-3: #191e28;
+
+  --line: rgba(255, 255, 255, 0.075);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --line-accent: rgba(201, 244, 95, 0.34);
+
+  --ink: #e9edf2;
+  --ink-dim: #a3adbb;
+  --muted: #78838f;
+  --faint: #566070;
+
+  --accent: #c9f45f;
+  --accent-soft: rgba(201, 244, 95, 0.12);
+  --accent-ink: #0a0b0d;
+
+  --ok: #58d8a0;
+  --ok-soft: rgba(88, 216, 160, 0.12);
+  --info: #78b7ff;
+  --info-soft: rgba(120, 183, 255, 0.12);
+  --warn: #f0bf5f;
+  --warn-soft: rgba(240, 191, 95, 0.12);
+  --danger: #ff7f6e;
+  --danger-soft: rgba(255, 127, 110, 0.12);
+
+  --r-card: 14px;
+  --r-input: 10px;
+  --r-pill: 999px;
+
+  --font-sans: "Geist Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", "SFMono-Regular", ui-monospace, monospace;
+
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 24px 48px -32px rgba(0, 0, 0, 0.9);
+  --shadow-lift: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 30px 60px -30px rgba(0, 0, 0, 0.95);
+  --focus-ring: 0 0 0 3px rgba(201, 244, 95, 0.22);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion: 0;
+  }
+}

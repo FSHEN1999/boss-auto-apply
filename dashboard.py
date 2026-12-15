@@ -141,6 +141,21 @@ def agent_config() -> dict:
     }
 
 
+def _save_local_agent_config(payload: dict) -> tuple[int, str]:
+    """Validate a run-scoped agent config from the console.
+
+    The console never persists API keys server-side: the values are only used
+    as environment overrides for the runner process it starts. Returning them
+    separately keeps that contract explicit.
+    """
+    base_url = str(payload.get("base_url") or "").strip().rstrip("/")
+    api_key = str(payload.get("api_key") or "").strip()
+    model = str(payload.get("model") or "").strip()
+    if not (base_url and api_key and model):
+        return 400, "base_url、api_key、model 都需要填写"
+    return 200, "ok"
+
+
 def _read_json(path: Path, default):
     try:
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
@@ -509,7 +524,12 @@ def _detect_logged_in_boss_port() -> int | None:
     return None
 
 
-def _start_runner(email: str = "", profile_id: Optional[int] = None, task_id: Optional[int] = None) -> tuple[int, str]:
+def _start_runner(
+    email: str = "",
+    profile_id: Optional[int] = None,
+    task_id: Optional[int] = None,
+    agent: Optional[dict] = None,
+) -> tuple[int, str]:
     existing = _runner_processes()
     if existing:
         return 409, f"already running: {', '.join(str(p.get('pid')) for p in existing)}"
@@ -523,6 +543,13 @@ def _start_runner(email: str = "", profile_id: Optional[int] = None, task_id: Op
         salary_text = ""
         if salary_min and salary_max:
             salary_text = f"{salary_min}-{salary_max}K" if int(salary_min) != int(salary_max) else f"{salary_min}K"
+
+        # The console sends the model config with the start request; it is used
+        # as a process-scoped override and never written to disk.
+        agent = agent or {}
+        agent_base = str(agent.get("base_url") or "").strip().rstrip("/")
+        agent_key = str(agent.get("api_key") or "").strip()
+        agent_model = str(agent.get("model") or "").strip()
         env.update({
             "PYTHONIOENCODING": "utf-8",
             "PYTHONUTF8": "1",
@@ -535,12 +562,15 @@ def _start_runner(email: str = "", profile_id: Optional[int] = None, task_id: Op
             "BOSS_AI_PROVIDER": env.get("BOSS_AI_PROVIDER", "qwen"),
             "BOSS_SAAS_EMAIL": current_email,
             "BOSS_CANDIDATE_SALARY_EXPECT": salary_text or env.get("BOSS_CANDIDATE_SALARY_EXPECT", ""),
-            "BOSS_QWEN_BASE_URL": env.get(
+            "BOSS_QWEN_BASE_URL": agent_base
+            or env.get(
                 "BOSS_QWEN_BASE_URL",
                 "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
             ),
-            "BOSS_QWEN_MODEL": env.get("BOSS_QWEN_MODEL", "qwen3.6-plus"),
+            "BOSS_QWEN_MODEL": agent_model or env.get("BOSS_QWEN_MODEL", "qwen3.6-plus"),
         })
+        if agent_key:
+            env["BOSS_QWEN_API_KEY"] = agent_key
         subprocess.Popen(
             [str(PYTHON), *START_ARGS],
             cwd=str(ROOT),
@@ -638,627 +668,76 @@ def _stop_runner() -> tuple[int, str]:
     return 200, "auto reply stopped" + (f": {', '.join(stopped)}" if stopped else "")
 
 
-HTML = """<!doctype html>
+CONSOLE_DIST = ROOT / "web" / "dist"
+CONSOLE_FALLBACK = """<!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BOSS 自动回复工作台</title>
-  <style>
-    :root {
-      color-scheme: light;
-      --canvas: #f5f8fb;
-      --surface: #ffffff;
-      --surface-soft: #eef3f7;
-      --ink: #152033;
-      --muted: #5d6b82;
-      --soft: #8a99ab;
-      --line: #d9e2ec;
-      --primary: #0d5dd3;
-      --primary-hover: #0a4fb5;
-      --primary-soft: #e3efff;
-      --warning: #b7791f;
-      --warning-soft: #fff8e9;
-      --success: #14804a;
-      --success-soft: #e2f6eb;
-      --error: #c0392b;
-      --error-soft: #fff1ef;
-      --info: #0d6b8f;
-    }
-    * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
-    body {
-      margin: 0;
-      background:
-        radial-gradient(circle at top left, rgba(13, 93, 211, 0.08), transparent 34%),
-        radial-gradient(circle at right center, rgba(0, 104, 74, 0.08), transparent 28%),
-        var(--canvas);
-      color: var(--ink);
-      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-      font-size: 14px;
-      line-height: 1.55;
-    }
-    button, input, select, textarea { font: inherit; }
-    button {
-      border: 1px solid var(--primary);
-      border-radius: 8px;
-      background: var(--primary);
-      color: #fff;
-      min-height: 38px;
-      padding: 8px 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    button:hover { background: var(--primary-hover); }
-    button.secondary { border-color: #c7d7e8; background: #edf5ff; color: var(--primary); }
-    button.secondary:hover { background: #dcecff; }
-    button.danger { border-color: var(--error); background: var(--error); color: #fff; }
-    .text-button { border: 0; background: transparent; color: var(--primary); padding: 4px 8px; min-height: 28px; box-shadow: none; }
-    .text-button:hover { background: var(--primary-soft); }
-    input[type="search"] {
-      width: min(340px, 100%);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      background: #fff;
-      color: var(--ink);
-      padding: 8px 10px;
-      min-height: 38px;
-      outline: none;
-    }
-    input[type="search"]:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
-    .shell { width: min(1520px, calc(100% - 32px)); margin: 0 auto; padding: 20px 0 32px; }
-    .topbar { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
-    .eyebrow { margin: 0 0 3px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: uppercase; }
-    h1, h2, h3, p { margin: 0; }
-    h1 { font-size: 28px; line-height: 1.2; }
-    h2 { font-size: 17px; line-height: 1.3; }
-    h3 { font-size: 15px; line-height: 1.35; }
-    .status-strip, .actions, .section-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .layout { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
-    .workspace, .side, .stack { display: grid; gap: 12px; }
-    .panel {
-      position: relative;
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      padding: 16px;
-      box-shadow: 0 8px 24px rgba(21, 32, 51, 0.04);
-    }
-    .panel-head { display: flex; justify-content: space-between; gap: 16px; align-items: start; margin-bottom: 14px; }
-    .panel-head p { color: var(--muted); margin-top: 3px; }
-    .panel-head.tight { align-items: center; margin-bottom: 10px; }
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      min-height: 26px;
-      padding: 3px 9px;
-      border-radius: 999px;
-      border: 1px solid transparent;
-      font-size: 12px;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-    .badge.info { color: var(--info); background: #e2f4fa; border-color: #b8dfeb; }
-    .badge.success { color: var(--success); background: var(--success-soft); border-color: #bce3cc; }
-    .badge.warning { color: var(--warning); background: #fff4d8; border-color: #f3d38b; }
-    .badge.error { color: var(--error); background: #fae5e2; border-color: #efc3bd; }
-    .metric-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-    .metric {
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      background: #fff;
-      padding: 11px 12px;
-      min-height: 78px;
-    }
-    .metric strong { display: block; font-size: 22px; line-height: 1.1; margin-top: 4px; }
-    .metric span { color: var(--muted); font-size: 12px; }
-    .risk-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-    .risk-column { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; min-height: 320px; }
-    .risk-column.low { border-color: #bce3cc; }
-    .risk-column.silent { border-color: #b8dfeb; }
-    .risk-column.medium { border-color: #f0d28b; }
-    .risk-column.high { border-color: #efc3bd; }
-    .risk-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 11px 12px; border-bottom: 1px solid var(--line); background: var(--surface-soft); }
-    .risk-column.low .risk-head { background: var(--success-soft); }
-    .risk-column.silent .risk-head { background: #e2f4fa; }
-    .risk-column.medium .risk-head { background: var(--warning-soft); }
-    .risk-column.high .risk-head { background: var(--error-soft); }
-    .message-list { display: grid; gap: 10px; padding: 12px; align-content: start; max-height: 560px; overflow: auto; }
-    .message-item { border: 1px solid var(--line); border-radius: 8px; padding: 11px; display: grid; gap: 8px; background: #fff; }
-    .message-item.low { border-left: 4px solid var(--success); }
-    .message-item.silent { border-left: 4px solid var(--info); }
-    .message-item.medium { border-left: 4px solid var(--warning); }
-    .message-item.high { border-left: 4px solid var(--error); }
-    .message-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; }
-    .message-title { font-weight: 800; }
-    .message-text { color: var(--ink); word-break: break-word; }
-    .suggestion { border-radius: 8px; background: var(--surface-soft); padding: 9px 10px; color: var(--ink); word-break: break-word; }
-    .empty { color: var(--soft); padding: 14px; }
-    .toast { display: none; margin-bottom: 12px; border: 1px solid #b8dfeb; border-radius: 8px; background: #e2f4fa; color: var(--info); padding: 10px 12px; font-weight: 700; }
-    .runtime-banner { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); color: var(--muted); padding: 10px 12px; font-weight: 700; }
-    .runtime-banner.running { border-color: #bce3cc; background: var(--success-soft); color: var(--success); }
-    .runtime-banner.initial { border-color: #b8dfeb; background: #e2f4fa; color: var(--info); }
-    .runtime-banner.ended { border-color: #f3d38b; background: #fff4d8; color: var(--warning); }
-    .runtime-banner.error { border-color: #efc3bd; background: var(--error-soft); color: var(--error); }
-    .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
-    table { width: 100%; border-collapse: collapse; min-width: 820px; }
-    th, td { padding: 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-    th { background: var(--surface-soft); color: var(--muted); font-size: 12px; }
-    td { color: var(--ink); }
-    tr:last-child td { border-bottom: 0; }
-    td.wrap { white-space: normal; word-break: break-word; min-width: 220px; }
-    .log-pre, .status-pre {
-      margin: 0;
-      border-radius: 8px;
-      background: #0d2133;
-      color: #dce9f5;
-      padding: 12px;
-      white-space: pre-wrap;
-      word-break: break-word;
-      max-height: 320px;
-      overflow: auto;
-      font: 12px/1.55 "Cascadia Code", Consolas, ui-monospace, monospace;
-    }
-    .runner { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12px; }
-    .modal-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; background: rgba(8, 18, 28, 0.34); }
-    .modal { width: min(720px, 100%); border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 24px 60px rgba(21, 32, 51, 0.18); padding: 16px; }
-    .modal-head { display: flex; justify-content: space-between; gap: 16px; align-items: start; margin-bottom: 14px; }
-    .icon-button { width: 34px; min-height: 34px; padding: 0; border-radius: 8px; border-color: var(--line); background: #fff; color: var(--muted); font-size: 20px; line-height: 1; }
-    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
-    label { display: grid; gap: 6px; color: var(--muted); font-weight: 700; }
-    .form-grid input { width: 100%; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); padding: 9px 10px; min-height: 40px; outline: none; }
-    .muted { color: var(--muted); }
-    @media (max-width: 1180px) { .risk-grid { grid-template-columns: 1fr; } .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 720px) { .shell { width: min(100% - 20px, 1520px); } .topbar, .panel-head { align-items: stretch; flex-direction: column; } .metric-grid { grid-template-columns: 1fr; } }
-  </style>
-</head>
-<body>
-  <div class="shell">
-    <header class="topbar">
-      <div>
-        <p class="eyebrow">BOSS Host Runtime</p>
-        <h1>自动回复工作台</h1>
-      </div>
-      <div class="status-strip">
-        <button id="agentConfigBtn" class="text-button" type="button" onclick="openAgentConfigDialog()">Agent 配置</button>
-        <span id="userStatus" class="badge info">未登录</span>
-      </div>
-    </header>
-
-    <main class="layout">
-      <section class="workspace">
-        <section class="panel">
-          <div class="panel-head">
-            <div>
-              <h2>1. 未读消息处理</h2>
-              <p>拉取 BOSS 未读消息后，低风险自动回复或静默处理；中风险只给建议；高风险提醒人工接管。</p>
-            </div>
-            <div class="actions">
-              <button id="startWatchBtn" type="button">启动自动回复</button>
-              <button id="stopBtn" class="danger" type="button" disabled>结束</button>
-            </div>
-          </div>
-          <div id="toast" class="toast"></div>
-          <div id="runtimeStatus" class="runtime-banner initial">自动回复当前未运行</div>
-          <div id="metrics" class="metric-grid"></div>
-        </section>
-
-        <section class="panel">
-          <div class="panel-head tight">
-            <div>
-              <h2>2. 风险队列</h2>
-              <p>绿色表示已自动回复，蓝色表示低风险静默处理，黄色表示建议回复待确认，红色表示必须人工回复。</p>
-            </div>
-            <input id="messageFilter" type="search" placeholder="过滤公司 / HR / 岗位 / 消息">
-          </div>
-          <div class="risk-grid">
-            <section class="risk-column low">
-              <div class="risk-head"><h3>低风险自动回复</h3><span id="lowCount" class="badge success">0</span></div>
-              <div id="lowList" class="message-list"></div>
-            </section>
-            <section class="risk-column silent">
-              <div class="risk-head"><h3>低风险静默处理</h3><span id="silentCount" class="badge info">0</span></div>
-              <div id="silentList" class="message-list"></div>
-            </section>
-            <section class="risk-column medium">
-              <div class="risk-head"><h3>中风险建议回复</h3><span id="mediumCount" class="badge warning">0</span></div>
-              <div id="mediumList" class="message-list"></div>
-            </section>
-            <section class="risk-column high">
-              <div class="risk-head"><h3>高风险人工提醒</h3><span id="highCount" class="badge error">0</span></div>
-              <div id="highList" class="message-list"></div>
-            </section>
-          </div>
-        </section>
-
-        <section class="panel">
-          <div class="panel-head tight">
-            <div>
-              <h2>3. 全部 HR 消息</h2>
-              <p>用于复盘最近拉取和自动回复结果。</p>
-            </div>
-            <input id="tableFilter" type="search" placeholder="过滤公司 / HR / 消息 / 回复">
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>风险</th><th>公司</th><th>HR</th><th>岗位</th><th>岗位薪资范畴</th><th>HR消息</th><th>建议/已回复</th><th>更新时间</th></tr>
-              </thead>
-              <tbody id="messageBody"></tbody>
-            </table>
-          </div>
-        </section>
-      </section>
-
-
-    </main>
-  </div>
-
-  <div id="agentConfigDialog" class="modal-backdrop" hidden>
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="agentConfigTitle">
-      <div class="modal-head">
-        <div>
-          <p class="eyebrow">Local Agent</p>
-          <h2 id="agentConfigTitle">Agent 配置</h2>
-        </div>
-        <button id="agentConfigClose" class="icon-button" type="button" aria-label="关闭" onclick="closeAgentConfigDialog()">×</button>
-      </div>
-      <div class="panel-head">
-        <div><p>默认预填千问兼容模式。自动回复会使用本机 Agent/模型配置生成低风险回复和中风险建议。</p></div>
-      </div>
-      <div class="form-grid">
-        <label>API 地址<input id="agentBaseUrl" value="https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1" /></label>
-        <label>模型名称<input id="agentModel" value="qwen3.6-plus" /></label>
-        <label>API Key<input id="agentApiKey" type="password" /></label>
-      </div>
-      <div class="actions">
-        <button id="saveAgentConfigBtn" type="button">保存 Agent 配置</button>
-        <button id="checkAgentBtn" class="secondary" type="button">检测 Agent</button>
-      </div>
-    </div>
-  </div>
-
-<script>
-const AGENT_CONFIG_KEY = 'boss_saas_local_agent_config';
-const EMPTY_SNAPSHOT = {
-  need_reply_count: 0,
-  low_auto_count: 0,
-  medium_suggestion_count: 0,
-  high_alert_count: 0,
-  low_silent_count: 0,
-  low_auto_rows: [],
-  low_silent_rows: [],
-  medium_suggestions: [],
-  high_alerts: [],
-  message_rows: [],
-};
-const state = {
-  snapshot: null,
-  filters: { message: '', table: '', log: '' },
-  identity: null,
-  launchedFromDelivery: false,
-  showSnapshotData: true,
-  runStartedAt: '',
-  runtimeMode: 'initial',
-};
-
-
-function openAgentConfigDialog() {
-  document.getElementById('agentConfigDialog').hidden = false;
-  loadAgentConfig();
-}
-function closeAgentConfigDialog() {
-  document.getElementById('agentConfigDialog').hidden = true;
-}
-function loadAgentConfigFromBrowser() {
-  try {
-    const raw = window.localStorage.getItem(AGENT_CONFIG_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch { return {}; }
-}
-async function loadAgentConfig() {
-  let serverConfig = {};
-  try { serverConfig = await fetch('/api/agent-config').then((r) => r.json()); } catch {}
-  const browserConfig = loadAgentConfigFromBrowser();
-  document.getElementById('agentBaseUrl').value = browserConfig.base_url || serverConfig.base_url || 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
-  document.getElementById('agentModel').value = browserConfig.model || serverConfig.model || 'qwen3.6-plus';
-  document.getElementById('agentApiKey').value = browserConfig.api_key || '';
-}
-function saveAgentConfig() {
-  const payload = {
-    provider: 'openai_compatible',
-    base_url: document.getElementById('agentBaseUrl').value.trim(),
-    model: document.getElementById('agentModel').value.trim(),
-    api_key: document.getElementById('agentApiKey').value.trim(),
-  };
-  if (!payload.base_url || !payload.model || !payload.api_key) {
-    showToast('请先填写 API 地址、模型名称和 API Key', false);
-    return;
-  }
-  window.localStorage.setItem(AGENT_CONFIG_KEY, JSON.stringify(payload));
-  showToast('Agent 配置已保存到当前浏览器');
-}
-function checkAgentConfig() {
-  const cfg = loadAgentConfigFromBrowser();
-  if (cfg.base_url && cfg.model && cfg.api_key) showToast(`Agent 配置已就绪：${cfg.model}`);
-  else showToast('当前浏览器还没有保存完整 Agent 配置', false);
-}
-function emailFromLaunchContext() {
-  const queryMatch = window.location.search.match(/[?&]email=([^&]+)/);
-  const hashMatch = window.location.hash.match(/[#&?]email=([^&]+)/);
-  const encoded = queryMatch?.[1] || hashMatch?.[1] || '';
-  if (encoded) {
-    try {
-      const email = decodeURIComponent(encoded);
-      window.localStorage.setItem('boss_saas_current_email', email);
-      return email;
-    } catch {
-      return encoded;
-    }
-  }
-  try {
-    return window.localStorage.getItem('boss_saas_current_email') || '';
-  } catch {
-    return '';
-  }
-}
-function isDeliveryLaunch() {
-  return Boolean(window.location.search.match(/[?&]email=([^&]+)/) || window.location.hash.match(/[#&?]email=([^&]+)/));
-}
-async function loadIdentity() {
-  const launchEmail = emailFromLaunchContext();
-  const badge = document.getElementById('userStatus');
-  if (launchEmail) {
-    badge.textContent = launchEmail;
-    badge.className = 'badge success';
-    return;
-  }
-  try {
-    const data = await fetch('/api/identity').then((r) => r.json());
-    state.identity = data;
-    badge.textContent = data.email || '未登录';
-    badge.className = data.email && data.email !== '未登录' ? 'badge success' : 'badge info';
-  } catch {
-    badge.textContent = '未登录';
-    badge.className = 'badge info';
-  }
-}
-
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
-}
-function short(value, max = 140) {
-  const text = String(value ?? '').trim().replace(/\s+/g, ' ');
-  return text.length > max ? text.slice(0, max - 1) + '…' : text;
-}
-function includesAny(row, query, fields) {
-  if (!query) return true;
-  const needle = query.toLowerCase();
-  return fields.some((field) => String(row[field] ?? '').toLowerCase().includes(needle));
-}
-function riskBadge(risk) {
-  if (risk === 'high') return '<span class="badge error">高风险</span>';
-  if (risk === 'medium') return '<span class="badge warning">中风险</span>';
-  return '<span class="badge success">低风险</span>';
-}
-function showToast(message, ok = true) {
-  const el = document.getElementById('toast');
-  if (!message) {
-    window.clearTimeout(state.toastTimer);
-    el.style.display = 'none';
-    el.textContent = '';
-    return;
-  }
-  el.textContent = message;
-  el.style.display = 'block';
-  el.style.borderColor = ok ? '#bce3cc' : '#efc3bd';
-  el.style.background = ok ? '#e2f6eb' : '#fff1ef';
-  el.style.color = ok ? '#14804a' : '#c0392b';
-  window.clearTimeout(state.toastTimer);
-  state.toastTimer = window.setTimeout(() => {
-    el.style.display = 'none';
-    el.textContent = '';
-  }, 2600);
-}
-function hideToast() {
-  showToast('');
-}
-function isAutoReplyRunning(data = state.snapshot) {
-  return Boolean((data?.runner_processes || []).length);
-}
-function activeRunStartedAt(data = state.snapshot) {
-  const runners = data?.runner_processes || [];
-  const started = runners.map((runner) => runner.started_at).filter(Boolean).sort();
-  return started[0] || state.runStartedAt || '';
-}
-function updateActionButtons(data = state.snapshot) {
-  const running = isAutoReplyRunning(data);
-  const startBtn = document.getElementById('startWatchBtn');
-  const stopBtn = document.getElementById('stopBtn');
-  const status = document.getElementById('runtimeStatus');
-  if (startBtn) startBtn.disabled = running;
-  if (stopBtn) stopBtn.disabled = !running;
-  if (status) {
-    const startedAt = activeRunStartedAt(data);
-    if (running) state.runtimeMode = 'running';
-    const mode = running ? 'running' : state.runtimeMode;
-    status.className = `runtime-banner ${mode === 'ended' ? 'ended' : (mode === 'running' ? 'running' : 'initial')}`;
-    if (mode === 'running') {
-      status.textContent = `自动回复运行中${startedAt ? `，启动时间 ${startedAt}` : ''}`;
-    } else if (mode === 'ended') {
-      status.textContent = '自动回复已结束';
-    } else {
-      status.textContent = '自动回复当前未运行';
-    }
-  }
-}
-function launchContextParams() {
-  const params = new URLSearchParams(window.location.search);
-  const out = new URLSearchParams();
-  ['email', 'profile_id', 'boss_account_id', 'task_id'].forEach((key) => {
-    const value = params.get(key);
-    if (value) out.set(key, value);
-  });
-  return out;
-}
-function withLaunchContext(path) {
-  const params = launchContextParams();
-  const qs = params.toString();
-  return qs ? `${path}?${qs}` : path;
-}
-async function action(path, label) {
-  try {
-    const runtimeAction = path === '/api/start' || path === '/api/stop';
-    if (runtimeAction) hideToast();
-    const url = runtimeAction ? withLaunchContext(path) : path;
-    const res = await fetch(url, { method: 'POST' });
-    const text = await res.text();
-    let toastMessage = `${label}: ${text}`;
-    if (path === '/api/start' && res.ok) {
-      state.runStartedAt = new Date().toLocaleString('sv-SE', { hour12: false });
-      state.runtimeMode = 'running';
-      state.showSnapshotData = true;
-      renderAll(EMPTY_SNAPSHOT);
-      toastMessage = '';
-    }
-    if (path === '/api/stop' && res.ok) {
-      state.runStartedAt = '';
-      state.runtimeMode = 'ended';
-      toastMessage = '';
-      updateActionButtons({ runner_processes: [] });
-    }
-    if (!runtimeAction || !res.ok) showToast(toastMessage, res.ok);
-    await refresh();
-  } catch (err) {
-    showToast(`${label}失败: ${err}`, false);
-  }
-}
-function filteredRows(rows, query) {
-  return (rows || []).filter((row) => includesAny(row, query, ['company', 'hr_name', 'job_title', 'last_hr_text', 'suggested_reply', 'my_last_reply', 'risk_label']));
-}
-function renderMetrics(data) {
-  const items = [
-    ['未读/待处理', data.need_reply_count || 0, 'HR 消息待处理'],
-    ['自动回复', data.low_auto_count || 0, '低风险已生成回复'],
-    ['静默处理', data.low_silent_count || 0, '低风险无需发送'],
-    ['中风险', data.medium_suggestion_count || 0, '黄色建议回复'],
-    ['高风险', data.high_alert_count || 0, '红色人工提醒'],
-  ];
-  document.getElementById('metrics').innerHTML = items.map(([label, value, hint]) => `
-    <div class="metric"><span>${label}</span><strong>${value}</strong><span>${hint}</span></div>
-  `).join('');
-}
-function renderMessageCard(row) {
-  const reply = row.suggested_reply || row.my_last_reply || '';
-  return `
-    <article class="message-item ${row.silent_handled ? 'silent' : escapeHtml(row.risk_level || 'low')}">
-      <div class="message-title">${escapeHtml(row.company || '未知公司')} · ${escapeHtml(row.hr_name || 'HR')}</div>
-      <div class="message-meta"><span>${escapeHtml(row.job_title || '-')}</span><span>${escapeHtml(row.job_salary || '薪资未标注')}</span><span>${escapeHtml(row.risk_action || row.risk_label || row.last_intent || '')}</span><span>${escapeHtml(row.updated_at || '')}</span></div>
-      <div class="message-text">${escapeHtml(short(row.last_hr_text || '', 180))}</div>
-      ${reply ? `<div class="suggestion">${escapeHtml(short(reply, 220))}</div>` : ''}
-      ${row.risk_note ? `<div class="message-meta">${escapeHtml(row.risk_note)}</div>` : ''}
-    </article>`;
-}
-function renderRiskQueues(data) {
-  const query = state.filters.message.trim();
-  const low = filteredRows(data.low_auto_rows, query);
-  const silent = filteredRows(data.low_silent_rows, query);
-  const medium = filteredRows(data.medium_suggestions, query);
-  const high = filteredRows(data.high_alerts, query);
-  document.getElementById('lowCount').textContent = String(low.length);
-  document.getElementById('silentCount').textContent = String(silent.length);
-  document.getElementById('mediumCount').textContent = String(medium.length);
-  document.getElementById('highCount').textContent = String(high.length);
-  document.getElementById('lowList').innerHTML = low.map(renderMessageCard).join('') || '<div class="empty">暂无低风险自动回复记录。</div>';
-  document.getElementById('silentList').innerHTML = silent.map(renderMessageCard).join('') || '<div class="empty">暂无低风险静默处理记录。</div>';
-  document.getElementById('mediumList').innerHTML = medium.map(renderMessageCard).join('') || '<div class="empty">暂无中风险建议。</div>';
-  document.getElementById('highList').innerHTML = high.map(renderMessageCard).join('') || '<div class="empty">暂无高风险提醒。</div>';
-}
-function renderMessageTable(data) {
-  const rows = filteredRows(data.message_rows, state.filters.table.trim());
-  document.getElementById('messageBody').innerHTML = rows.map((r) => `
-    <tr>
-      <td>${riskBadge(r.risk_level)}</td>
-      <td>${escapeHtml(r.company || '')}</td>
-      <td>${escapeHtml(r.hr_name || '')}</td>
-      <td class="wrap">${escapeHtml(r.job_title || '')}</td>
-      <td>${escapeHtml(r.job_salary || '-')}</td>
-      <td class="wrap">${escapeHtml(short(r.last_hr_text || '', 180))}</td>
-      <td class="wrap">${escapeHtml(short(r.silent_handled ? '静默处理（无需发送）' : (r.suggested_reply || r.my_last_reply || ''), 180))}</td>
-      <td>${escapeHtml(r.updated_at || '')}</td>
-    </tr>`).join('') || '<tr><td colspan="8" class="empty">暂无消息记录。</td></tr>';
-}
-function snapshotSinceRun(data) {
-  const startAt = activeRunStartedAt(data);
-  if (!startAt) return data;
-  const rows = (data.message_rows || []).filter((row) => String(row.updated_at || '') >= startAt);
-  const low = rows.filter((row) => row.risk_level === 'low' && !row.silent_handled);
-  const silent = rows.filter((row) => row.risk_level === 'low' && row.silent_handled);
-  const medium = rows.filter((row) => row.risk_level === 'medium');
-  const high = rows.filter((row) => row.risk_level === 'high');
-  return {
-    ...data,
-    message_rows: rows,
-    low_auto_rows: low,
-    low_silent_rows: silent,
-    medium_suggestions: medium,
-    high_alerts: high,
-    need_reply_count: rows.filter((row) => row.needs_reply).length,
-    low_auto_count: low.length,
-    low_silent_count: silent.length,
-    medium_suggestion_count: medium.length,
-    high_alert_count: high.length,
-  };
-}
-function renderAll(data) {
-  renderMetrics(data);
-  renderRiskQueues(data);
-  renderMessageTable(data);
-  updateActionButtons(data);
-}
-function visibleSnapshot() {
-  if (!state.showSnapshotData) return EMPTY_SNAPSHOT;
-  return snapshotSinceRun(state.snapshot || EMPTY_SNAPSHOT);
-}
-async function refresh(options = {}) {
-  try {
-    const snapshotUrl = withLaunchContext('/api/snapshot');
-    const data = await fetch(snapshotUrl).then((r) => r.json());
-    state.snapshot = data;
-    if (isAutoReplyRunning(data)) {
-      state.runStartedAt = activeRunStartedAt(data);
-      state.runtimeMode = 'running';
-      state.showSnapshotData = true;
-    }
-    if (options.forceRender) state.showSnapshotData = true;
-    renderAll(visibleSnapshot());
-    updateActionButtons(data);
-  } catch (err) {
-    showToast(`刷新失败: ${err}`, false);
-  }
-}
-document.getElementById('agentConfigBtn').addEventListener('click', openAgentConfigDialog);
-document.getElementById('agentConfigClose').addEventListener('click', closeAgentConfigDialog);
-document.getElementById('saveAgentConfigBtn').addEventListener('click', saveAgentConfig);
-document.getElementById('checkAgentBtn').addEventListener('click', checkAgentConfig);
-document.getElementById('startWatchBtn').addEventListener('click', () => action('/api/start', '启动自动回复'));
-document.getElementById('stopBtn').addEventListener('click', () => action('/api/stop', '结束'));
-document.getElementById('messageFilter').addEventListener('input', (e) => { state.filters.message = e.target.value; renderRiskQueues(visibleSnapshot()); });
-document.getElementById('tableFilter').addEventListener('input', (e) => { state.filters.table = e.target.value; renderMessageTable(visibleSnapshot()); });
-state.launchedFromDelivery = isDeliveryLaunch();
-state.showSnapshotData = !state.launchedFromDelivery;
-loadIdentity();
-loadAgentConfig();
-refresh();
-setInterval(refresh, 5000);
-</script>
+<head><meta charset="utf-8"><title>BOSS 自动回复控制台</title></head>
+<body style="font-family:system-ui;padding:40px;background:#08090b;color:#e9edf2">
+  <h1 style="font-size:20px">前端资源未构建</h1>
+  <p style="color:#a3adbb">请在 <code>web/</code> 目录运行 <code>npm install &amp;&amp; npm run build</code>，然后重启本服务。</p>
 </body>
 </html>"""
+
+
+def _console_entry() -> Optional[Path]:
+    """Pick the built console page, or None when the bundle has not been built."""
+    for name in ("console.html", "index.html"):
+        candidate = CONSOLE_DIST / name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _asset_path(raw_path: str) -> Path | None:
+    """Resolve /assets/<file> to a file inside web/dist, or None if unsafe/missing."""
+    rel = raw_path.lstrip("/")
+    if not rel.startswith("assets/"):
+        return None
+    candidate = (CONSOLE_DIST / rel).resolve()
+    try:
+        candidate.relative_to(CONSOLE_DIST.resolve())
+    except ValueError:
+        return None
+    return candidate if candidate.is_file() else None
+
+
+ASSET_TYPES = {
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".woff2": "font/woff2",
+    ".woff": "font/woff",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".map": "application/json; charset=utf-8",
+}
+
 
 
 class Handler(BaseHTTPRequestHandler):
     def _query(self) -> dict:
         return parse_qs(urlparse(self.path).query)
+
+    def _consume_body(self) -> None:
+        """Drain any request body so keep-alive connections stay in sync."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length > 0:
+            self.rfile.read(length)
+
+    def _read_json_body(self) -> dict:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            return {}
+        try:
+            return json.loads(self.rfile.read(length).decode("utf-8"))
+        except Exception:
+            return {}
 
     def _email_param(self) -> str:
         values = self._query().get("email", [""])
@@ -1282,8 +761,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         if path == "/api/start":
-            code, msg = _start_runner(self._email_param(), self._profile_id_param(), self._task_id_param())
+            code, msg = _start_runner(
+                self._email_param(),
+                self._profile_id_param(),
+                self._task_id_param(),
+                agent=self._read_json_body(),
+            )
         elif path == "/api/stop":
+            self._consume_body()
             sync_result = sync_dashboard_chat_states(
                 email=self._email_param(),
                 task_id=self._task_id_param(),
@@ -1292,7 +777,10 @@ class Handler(BaseHTTPRequestHandler):
             code, msg = _stop_runner()
             if code == 200:
                 msg = f"{msg}; db_sync={json.dumps(sync_result, ensure_ascii=False)}"
+        elif path == "/api/agent-config":
+            code, msg = _save_local_agent_config(self._read_json_body())
         else:
+            self._consume_body()
             code, msg = 404, "not found"
         body = msg.encode("utf-8")
         self.send_response(code)
@@ -1338,7 +826,20 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        body = HTML.encode("utf-8")
+        asset = _asset_path(path)
+        if asset is not None:
+            body = asset.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", ASSET_TYPES.get(asset.suffix.lower(), "application/octet-stream"))
+            # Vite fingerprints every asset, so immutable caching is safe.
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        entry = _console_entry()
+        body = entry.read_bytes() if entry is not None else CONSOLE_FALLBACK.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")

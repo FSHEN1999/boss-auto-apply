@@ -10,7 +10,8 @@ BOSS Local Worker Agent.bat :: Windows 用户双击启动本机执行器（127.0
 start_local_worker.bat       :: 启动本机执行器（127.0.0.1:8790），Docker/SaaS 页面启动真实任务前先运行
 start_local_worker.command   :: macOS 启动本机执行器（127.0.0.1:8790）
 build_macos_worker_app.command :: 构建 BOSS Local Worker Agent.app，macOS 用户双击启动本机执行器
-run_dashboard.bat            :: 打开本地只读看板 http://127.0.0.1:8765
+run_dashboard.bat            :: 打开自动回复控制台 http://127.0.0.1:8765（Windows）
+run_dashboard.command        :: 打开自动回复控制台 http://127.0.0.1:8765（macOS）
 run_monitor_gui.bat          :: 打开桌面可视化监视窗口
 sync_storage.bat             :: 把现有 CSV/JSON 运行数据同步到 SQLite
 status.bat                   :: 查看当前阶段、岗位、进度
@@ -37,6 +38,28 @@ macOS 推荐使用 `BOSS Local Worker Agent.app`：先运行 `build_macos_worker
 BOSS Local Worker Agent.bat
 curl http://127.0.0.1:8790/health
 ```
+
+## 前端（web/）
+
+两个界面共用同一套 React + Vite 构建产物，由两个 Python 服务分别托管：
+
+| 页面 | 服务 | 入口 |
+| --- | --- | --- |
+| 投递工作台 | `saas_api.py`（8787） | `http://127.0.0.1:8787/app` → `web/dist/index.html` |
+| 自动回复控制台 | `dashboard.py`（8765） | `http://127.0.0.1:8765/` → `web/dist/console.html` |
+
+构建与本地开发：
+
+```bash
+cd web
+npm install
+npm run build     # 产出 web/dist，两个 Python 服务直接读取
+npm run dev       # 开发模式，/api 代理到 127.0.0.1:8787
+```
+
+`web/dist` 未构建时，8787 会回退到旧的 `saas_web/` 静态页，8765 会显示一行构建提示，两个服务都不会因此启动失败。
+
+动效与组件约定：入场与标题动画走 GSAP（`SplitText` / `AnimatedContent`），鼠标跟随高光走 `SpotlightCard`，背景走 WebGL `Aurora`。这几个组件改编自 React Bits（MIT + Commons Clause, David Haz），都遵守 `prefers-reduced-motion`。KPI 数字直接渲染接口值，不做数字滚动——看板上的数字必须和同一屏的队列计数完全一致。
 
 ## SaaS MVP 后端
 

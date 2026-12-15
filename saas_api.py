@@ -48,8 +48,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-if WEB_DIR.exists():
-    app.mount("/app/assets", StaticFiles(directory=WEB_DIR), name="saas_web_assets")
+WEB_DIST = ROOT / "web" / "dist"
+WEB_ASSET_DIR = (WEB_DIST / "assets") if (WEB_DIST / "assets").exists() else WEB_DIR
+if WEB_ASSET_DIR.exists():
+    # The build uses an absolute /assets base so it also works when the SPA is
+    # served from /app; keep the legacy /app/assets mount for old bookmarks.
+    app.mount("/assets", StaticFiles(directory=WEB_ASSET_DIR), name="saas_web_assets")
+    app.mount("/app/assets", StaticFiles(directory=WEB_ASSET_DIR), name="saas_web_assets_legacy")
 LOGIN_SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/app/login-screenshots", StaticFiles(directory=LOGIN_SCREENSHOT_DIR), name="boss_login_screenshots")
 
@@ -71,6 +76,14 @@ CITY_DISTRICTS = {
     "杭州市": ("西湖区", "上城区", "拱墅区", "滨江区", "萧山区", "余杭区", "临平区", "钱塘区", "富阳区"),
     "成都市": ("锦江区", "青羊区", "金牛区", "武侯区", "成华区", "高新区", "天府新区", "双流区", "龙泉驿区"),
 }
+
+
+def web_entry(name: str) -> Path:
+    """Resolve a built SPA entry, falling back to the legacy static page."""
+    built = WEB_DIST / name
+    if built.exists():
+        return built
+    return WEB_DIR / "index.html"
 
 
 def boss_account_profile_name(user_id: int, account_id: int) -> str:
@@ -844,7 +857,7 @@ def human_check() -> dict:
 
 @app.get("/")
 def index() -> FileResponse:
-    response = FileResponse(WEB_DIR / "index.html")
+    response = FileResponse(web_entry("index.html"))
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
@@ -853,7 +866,7 @@ def index() -> FileResponse:
 
 @app.get("/app")
 def app_index() -> FileResponse:
-    response = FileResponse(WEB_DIR / "index.html")
+    response = FileResponse(web_entry("index.html"))
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
@@ -863,10 +876,13 @@ def app_index() -> FileResponse:
 @app.middleware("http")
 async def no_store_web_assets(request: Request, call_next):
     response: Response = await call_next(request)
-    if request.url.path == "/app" or request.url.path == "/" or request.url.path.startswith("/app/assets/"):
+    if request.url.path == "/app" or request.url.path == "/":
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
+    elif request.url.path.startswith("/assets/") or request.url.path.startswith("/app/assets/"):
+        # Vite fingerprints filenames, so hashed assets can be cached forever.
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
 
 
